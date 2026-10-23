@@ -20,7 +20,7 @@
   - Convenience: `toNearestDecimal`, `toCents`, `toNearestHalf|Third|Quarter`
   - `BigInt.roundedDiv(denominator, mode)`
   - `Rational.toInt([mode])`
-- **Formatting** (uses `package:intl`; formats via `toDouble()` for display)
+- **Formatting** (exact digits from the `Rational`; `package:intl` supplies locale symbols and patterns)
   - `Rational.toDecimalString(decimalPlaces, {mode, stripTrailingZeros, locale, pattern})`
   - `Rational.toPercentageString(maxDecimals, {minDecimals, mode, locale, asRatio})`
   - `Rational.toCurrencyString({locale, currencyName, decimalDigits})`

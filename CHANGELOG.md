@@ -1,3 +1,13 @@
+### [0.4.7] - 2026-10-22
+
+#### Fixed
+
+- **Exact formatting for `Rational`**: `toDecimalString`, `toPercentageString` and `toCurrencyString` now round and format digits from the exact `Rational` value instead of converting to `double`
+  - Values with more than ~15 significant digits now display the correct digits instead of losing precision
+  - Locale symbols, grouping, scientific-notation patterns and currency formatting are unchanged
+  - No API changes
+- Corrected the `toDecimalString` currency pattern example output to `USD19.99`
+
 ### [0.4.6] - 2026-02-07
 
 #### Added
