@@ -583,6 +583,112 @@ void main() {
   });
 
   group('Rational Formatting Extensions', () {
+    test('toDecimalString preserves high precision', () {
+      final value = Rational.parse('99.9999999999999999');
+
+      expect(value.toDecimalString(16, locale: 'en'), '99.9999999999999999');
+    });
+
+    test('toDecimalString preserves high precision when stripping zeroes', () {
+      final value = Rational.parse('99.9999999999999999');
+
+      expect(value.toDecimalString(16, locale: 'en', stripTrailingZeros: true),
+          '99.9999999999999999');
+    });
+
+    test('toPercentageString preserves high precision', () {
+      final ratio = Rational.parse('0.999999999999999999');
+
+      expect(
+          ratio.toPercentageString(16, locale: 'en'), '99.9999999999999999%');
+    });
+
+    test('toCurrencyString preserves high precision', () {
+      final value = Rational.parse('99.9999999999999999');
+
+      expect(
+          value.toCurrencyString(
+              locale: 'en_US', currencyName: 'USD', decimalDigits: 16),
+          '\$99.9999999999999999');
+    });
+
+    test('formatting keeps locale grouping and decimal separators', () {
+      final value = Rational.parse('1234567.89');
+
+      expect(value.toDecimalString(2, locale: 'en'), '1,234,567.89');
+      expect(value.toDecimalString(2, locale: 'de'), '1.234.567,89');
+      expect(value.toDecimalString(2, locale: 'fr'), '1\u202F234\u202F567,89');
+    });
+
+    test('toDecimalString retains custom number pattern behavior', () {
+      expect(
+          Rational.parse('0.75')
+              .toDecimalString(2, pattern: '#.00%', locale: 'en_US'),
+          '75.00%');
+      expect(
+          Rational.parse('19.99')
+              .toDecimalString(2, pattern: '¤#,##0.00', locale: 'en_US'),
+          'USD19.99');
+      expect(
+          Rational.parse('1234567890123456')
+              .toDecimalString(2, pattern: '0.00E+00', locale: 'en_US'),
+          '1.23E+15');
+      expect(
+          Rational.parse('12345678')
+              .toDecimalString(0, pattern: '#,##,##0', locale: 'en'),
+          '1,23,45,678');
+      expect(
+          Rational.parse('0.000000123').toDecimalString(8,
+              pattern: '0.00E0', locale: 'en_US', stripTrailingZeros: true),
+          '1.2E-7');
+    });
+
+    test('toDecimalString preserves signed rounding in scientific patterns',
+        () {
+      final value = Rational.parse('-1234.567');
+
+      expect([
+        value.toDecimalString(2,
+            mode: RoundingMode.floor, pattern: '0.00E0', locale: 'en_US'),
+        value.toDecimalString(2,
+            mode: RoundingMode.ceil, pattern: '0.00E0', locale: 'en_US'),
+      ], [
+        '-1.23E3',
+        '-1.23E3'
+      ]);
+    });
+
+    test('toDecimalString detects exponents only in numeric patterns', () {
+      final value = Rational.parse('1234.56');
+
+      expect([
+        value.toDecimalString(2, pattern: 'EUR #,##0.00', locale: 'en_US'),
+        value.toDecimalString(2, pattern: '0.00e', locale: 'en_US'),
+      ], [
+        'EUR 1,234.56',
+        '1234.56e'
+      ]);
+    });
+
+    test('toDecimalString keeps zero scientific exponent at zero', () {
+      expect([
+        for (final pattern in ['0.00E0', '00.00E0', '000.00E0'])
+          Rational.zero.toDecimalString(2, pattern: pattern, locale: 'en_US'),
+      ], [
+        '0.00E0',
+        '00.00E0',
+        '000.00E0'
+      ]);
+    });
+
+    test('toDecimalString keeps leading decimal separator when stripping zeros',
+        () {
+      expect(
+          Rational.fromInt(2).toDecimalString(3,
+              pattern: '.###', locale: 'en_US', stripTrailingZeros: true),
+          '2.');
+    });
+
     test('toCurrency', () {
       // Test currencies with decimal coins
       expect(

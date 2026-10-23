@@ -323,14 +323,258 @@ extension RationalCommonRoundingExtension on Rational {
   }
 }
 
+/// Pattern settings needed to localize exact rational digits.
+class _NumberPatternDetails {
+  const _NumberPatternDetails({
+    required this.primaryGroupingSize,
+    required this.secondaryGroupingSize,
+    required this.decimalSeparatorAlwaysShown,
+    required this.scientific,
+    required this.explicitExponentSign,
+  });
+
+  final int primaryGroupingSize;
+  final int secondaryGroupingSize;
+  final bool decimalSeparatorAlwaysShown;
+  final bool scientific;
+  final bool explicitExponentSign;
+}
+
+/// Extracts grouping and exponent settings from a number pattern.
+_NumberPatternDetails _numberPatternDetails(String pattern) {
+  var quoted = false;
+  var inNumber = false;
+  var inFraction = false;
+  var sawDecimalSeparator = false;
+  var integerDigitCount = 0;
+  var fractionDigitCount = 0;
+  var scientific = false;
+  var explicitExponentSign = false;
+  final groupingPositions = <int>[];
+
+  for (var index = 0; index < pattern.length; index++) {
+    final character = pattern[index];
+    if (character == "'") {
+      if (index + 1 < pattern.length && pattern[index + 1] == "'") {
+        index++;
+      } else {
+        quoted = !quoted;
+      }
+      continue;
+    }
+    if (quoted) continue;
+    if (character == ';') break;
+    if (character == 'E') {
+      if (inNumber) {
+        scientific = true;
+        explicitExponentSign =
+            index + 1 < pattern.length && pattern[index + 1] == '+';
+        break;
+      }
+      continue;
+    }
+
+    final isDigitPlaceholder =
+        character == '#' || character == '0' || character == '@';
+    if (!inNumber) {
+      if (character == '.') {
+        inNumber = true;
+        inFraction = true;
+        sawDecimalSeparator = true;
+        continue;
+      }
+      if (!isDigitPlaceholder) continue;
+      inNumber = true;
+    }
+
+    if (isDigitPlaceholder) {
+      if (inFraction) {
+        fractionDigitCount++;
+      } else {
+        integerDigitCount++;
+      }
+    } else if (character == ',' && !inFraction) {
+      groupingPositions.add(integerDigitCount);
+    } else if (character == '.' && !inFraction) {
+      inFraction = true;
+      sawDecimalSeparator = true;
+    } else {
+      break;
+    }
+  }
+
+  final groupingDistances = groupingPositions
+      .map((position) => integerDigitCount - position)
+      .toList(growable: false);
+  final primaryGroupingSize =
+      groupingDistances.isEmpty ? 0 : groupingDistances.last;
+  final secondaryGroupingSize = groupingDistances.length < 2
+      ? primaryGroupingSize
+      : groupingDistances[groupingDistances.length - 2] -
+          groupingDistances.last;
+
+  return _NumberPatternDetails(
+    primaryGroupingSize: primaryGroupingSize,
+    secondaryGroupingSize: secondaryGroupingSize,
+    decimalSeparatorAlwaysShown: sawDecimalSeparator &&
+        (fractionDigitCount == 0 || integerDigitCount == 0),
+    scientific: scientific,
+    explicitExponentSign: explicitExponentSign,
+  );
+}
+
+/// Returns the base-10 exponent of a positive rational without floating point.
+int _decimalExponent(Rational value) {
+  if (value.numerator == BigInt.zero) return 0;
+
+  final numerator = value.numerator.abs();
+  final denominator = value.denominator;
+  var exponent = numerator.toString().length - denominator.toString().length;
+  if (exponent >= 0) {
+    if (numerator < denominator * BigInt.from(10).pow(exponent)) {
+      exponent--;
+    }
+  } else if (numerator * BigInt.from(10).pow(-exponent) < denominator) {
+    exponent--;
+  }
+  return exponent;
+}
+
+/// Maps ASCII digits to the locale's contiguous digit sequence.
+String _localizeDigits(String digits, NumberFormat numberFormat) {
+  final zeroOffset = numberFormat.localeZero - 0x30;
+  return String.fromCharCodes(digits.codeUnits.map((codeUnit) =>
+      codeUnit >= 0x30 && codeUnit <= 0x39 ? codeUnit + zeroOffset : codeUnit));
+}
+
+/// Inserts the pattern's grouping separators into the integer digits.
+String _groupIntegerDigits(
+  String digits,
+  NumberFormat numberFormat,
+  _NumberPatternDetails patternDetails,
+) {
+  final primaryGroupingSize = patternDetails.primaryGroupingSize;
+  if (primaryGroupingSize <= 0 || digits.length <= primaryGroupingSize) {
+    return digits;
+  }
+
+  final groups = <String>[];
+  var end = digits.length;
+  var groupingSize = primaryGroupingSize;
+  while (end > groupingSize) {
+    groups.add(digits.substring(end - groupingSize, end));
+    end -= groupingSize;
+    groupingSize = patternDetails.secondaryGroupingSize;
+  }
+  groups.add(digits.substring(0, end));
+  return groups.reversed.join(numberFormat.symbols.GROUP_SEP);
+}
+
+/// Rounds and formats a rational using exact digits and an intl number pattern.
+String _formatRationalExactly(
+  Rational value,
+  NumberFormat numberFormat, {
+  required String pattern,
+  required int maximumFractionDigits,
+  required int minimumFractionDigits,
+  bool? negative,
+}) {
+  final isNegative = negative ?? value.numerator < BigInt.zero;
+  final patternDetails = _numberPatternDetails(pattern);
+  var magnitude = value.abs();
+  var exponentSuffix = '';
+
+  if (patternDetails.scientific) {
+    var exponent = _decimalExponent(magnitude);
+    if (magnitude.numerator != BigInt.zero) {
+      if (numberFormat.maximumIntegerDigits > 1 &&
+          numberFormat.maximumIntegerDigits >
+              numberFormat.minimumIntegerDigits) {
+        while (exponent % numberFormat.maximumIntegerDigits != 0) {
+          exponent--;
+        }
+      } else if (numberFormat.minimumIntegerDigits < 1) {
+        exponent++;
+      } else {
+        exponent -= numberFormat.minimumIntegerDigits - 1;
+      }
+    }
+
+    final exponentScale = BigInt.from(10).pow(exponent.abs());
+    magnitude = exponent >= 0
+        ? magnitude / Rational(exponentScale)
+        : magnitude * Rational(exponentScale);
+
+    final exponentSign = exponent < 0
+        ? numberFormat.symbols.MINUS_SIGN
+        : patternDetails.explicitExponentSign
+            ? numberFormat.symbols.PLUS_SIGN
+            : '';
+    final exponentDigits = _localizeDigits(
+      exponent
+          .abs()
+          .toString()
+          .padLeft(numberFormat.minimumExponentDigits, '0'),
+      numberFormat,
+    );
+    exponentSuffix =
+        '${numberFormat.symbols.EXP_SYMBOL}$exponentSign$exponentDigits';
+  }
+
+  final scale = BigInt.from(10).pow(maximumFractionDigits);
+  // Caller-selected modes round the signed input first. This matches intl's
+  // half-up rounding when a scaled scientific mantissa needs fewer digits.
+  final scaled =
+      (magnitude * Rational(BigInt.from(numberFormat.multiplier) * scale))
+          .rounded(RoundingMode.halfUp)
+          .numerator;
+  var integerDigits = (scaled ~/ scale).toString();
+  var fractionDigits = maximumFractionDigits == 0
+      ? ''
+      : (scaled % scale).toString().padLeft(maximumFractionDigits, '0');
+  while (fractionDigits.length > minimumFractionDigits &&
+      fractionDigits.endsWith('0')) {
+    fractionDigits = fractionDigits.substring(0, fractionDigits.length - 1);
+  }
+
+  if (integerDigits.length < numberFormat.minimumIntegerDigits) {
+    integerDigits =
+        integerDigits.padLeft(numberFormat.minimumIntegerDigits, '0');
+  }
+  final fractionIsPresent = fractionDigits.isNotEmpty;
+  if (integerDigits == '0' &&
+      numberFormat.minimumIntegerDigits == 0 &&
+      fractionIsPresent) {
+    integerDigits = '';
+  }
+  if (integerDigits.isEmpty && !fractionIsPresent) integerDigits = '0';
+
+  final groupedInteger = _groupIntegerDigits(
+    integerDigits,
+    numberFormat,
+    patternDetails,
+  );
+  final localizedInteger = _localizeDigits(groupedInteger, numberFormat);
+  final localizedFraction = _localizeDigits(fractionDigits, numberFormat);
+  final numberText = StringBuffer(localizedInteger);
+  if (fractionIsPresent || patternDetails.decimalSeparatorAlwaysShown) {
+    numberText.write(numberFormat.symbols.DECIMAL_SEP);
+    numberText.write(localizedFraction);
+  }
+
+  final prefix =
+      isNegative ? numberFormat.negativePrefix : numberFormat.positivePrefix;
+  final suffix =
+      isNegative ? numberFormat.negativeSuffix : numberFormat.positiveSuffix;
+  return '$prefix$numberText$exponentSuffix$suffix';
+}
+
 /// An extension on `Rational` to provide additional formatting functionality
 extension RationalFormattingExtension on Rational {
   /// Formats the rational number as a localized decimal string with a specified number of decimal places,
   /// applying the given rounding mode
   ///
-  /// Note: This method converts the Rational to double for formatting via the intl package.
-  /// For values requiring more than ~15 significant digits, precision may be lost in display.
-  /// The Rational value itself remains exact; only the formatted output is affected.
+  /// Rounds and formats the displayed digits using exact rational arithmetic.
   ///
   /// Example:
   /// ```dart
@@ -351,7 +595,7 @@ extension RationalFormattingExtension on Rational {
   ///
   /// // Using a custom pattern to show currency
   /// final price = Rational.fromInt(1999, 100)                                  // i.e., Rational.parse('1999/100');
-  /// print(price.toDecimalString(2, pattern: '¤#,##0.00', locale: 'en_US'));          // Output: $19.99
+  /// print(price.toDecimalString(2, pattern: '¤#,##0.00', locale: 'en_US'));          // Output: USD19.99
   /// ```
   ///
   /// Parameters:
@@ -394,8 +638,13 @@ extension RationalFormattingExtension on Rational {
           stripTrailingZeros ? 0 : decimalPlaces;
       numberFormat.maximumFractionDigits = decimalPlaces;
 
-      // Return the formatted number
-      return numberFormat.format(result.toDouble());
+      return _formatRationalExactly(
+        result,
+        numberFormat,
+        pattern: pattern ?? numberFormat.symbols.DECIMAL_PATTERN,
+        maximumFractionDigits: decimalPlaces,
+        minimumFractionDigits: numberFormat.minimumFractionDigits,
+      );
     } on FormatException catch (e) {
       throw FormatException(
           'Failed to format number: ${e.message}', e.source, e.offset);
@@ -405,9 +654,7 @@ extension RationalFormattingExtension on Rational {
   /// Formats the rational number as a percentage string, with a specified number of decimal places,
   /// applying the given rounding mode.
   ///
-  /// Note: This method converts the Rational to double for formatting via the intl package.
-  /// For values requiring more than ~15 significant digits, precision may be lost in display.
-  /// The Rational value itself remains exact; only the formatted output is affected.
+  /// Rounds and formats the displayed digits using exact rational arithmetic.
   ///
   /// Allows formatting percentages where the input is either a ratio value (e.g., 0.33)
   /// or already a value between 0 and 100 (e.g., 33).
@@ -471,14 +718,19 @@ extension RationalFormattingExtension on Rational {
     final numberFormat = NumberFormat.decimalPattern(locale);
     numberFormat.minimumFractionDigits = minDecimals;
     numberFormat.maximumFractionDigits = maxDecimals;
-    return '${numberFormat.format(result.toDouble())}%';
+    final formattedNumber = _formatRationalExactly(
+      result,
+      numberFormat,
+      pattern: numberFormat.symbols.DECIMAL_PATTERN,
+      maximumFractionDigits: maxDecimals,
+      minimumFractionDigits: minDecimals,
+    );
+    return '$formattedNumber%';
   }
 
   /// Formats the rational number as a localized currency string
   ///
-  /// Note: This method converts the Rational to double for formatting via the intl package.
-  /// For values requiring more than ~15 significant digits, precision may be lost in display.
-  /// The Rational value itself remains exact; only the formatted output is affected.
+  /// Formats currency digits from the exact rational value using locale symbols.
   ///
   /// Example:
   /// ```dart
@@ -515,7 +767,14 @@ extension RationalFormattingExtension on Rational {
         decimalDigits: decimalDigits,
       );
 
-      return numberFormat.format(toDouble());
+      return _formatRationalExactly(
+        this,
+        numberFormat,
+        pattern: numberFormat.symbols.CURRENCY_PATTERN,
+        maximumFractionDigits: numberFormat.maximumFractionDigits,
+        minimumFractionDigits: numberFormat.minimumFractionDigits,
+        negative: numerator < BigInt.zero,
+      );
     } on FormatException catch (e) {
       throw FormatException(
           'Failed to format currency: ${e.message}', e.source, e.offset);
