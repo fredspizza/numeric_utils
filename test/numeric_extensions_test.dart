@@ -493,6 +493,24 @@ void main() {
   });
 
   group('Rational Parsing', () {
+    test('fromString reads fractions longer than an int holds', () {
+      // 1/3 written as 40 threes over 10^40, and the same with a whole part.
+      final threes = '3' * 40;
+      final tenTo40 = '1${'0' * 40}';
+      final expected = Rational.parse('0.$threes');
+      expect(RationalParsing.fromString('$threes/$tenTo40'), expected);
+      expect(RationalParsing.fromString('-2 $threes/$tenTo40'), -(Rational.fromInt(2) + expected));
+      // Each part fits an int; the whole times the denominator does not.
+      expect(
+        RationalParsing.fromString('9000000000 1/9000000000000000000'),
+        Rational.parse('9000000000') + Rational.parse('9000000000000000000').inverse,
+      );
+      for (final value in [expected, -expected, Rational.fromInt(25, 3)]) {
+        expect(RationalParsing.fromString(value.toString()), value);
+      }
+      expect(() => RationalParsing.fromString('$threes/0'), throwsFormatException);
+    });
+
     test('fromString', () {
       expect(RationalParsing.fromString('.123'), Rational.parse('.123'));
       expect(RationalParsing.fromString('0.123'), Rational.parse('0.123'));

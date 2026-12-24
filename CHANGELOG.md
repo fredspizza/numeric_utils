@@ -1,3 +1,11 @@
+### [0.4.8] - 2026-12-24
+
+#### Fixed
+
+- **`RationalParsing.fromString` reads fractions of any size**: numerators, denominators and whole parts too large for an `int` no longer throw, and a mixed number whose whole part times its denominator is too large for an `int` no longer gives a wrong value
+  - `tryFromString` and `RationalCodec` read them too
+  - No API changes
+
 ### [0.4.7] - 2026-10-22
 
 #### Fixed

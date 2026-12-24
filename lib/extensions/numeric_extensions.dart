@@ -833,17 +833,17 @@ class RationalParsing {
 
       // Whole part might be null if there's no whole number (e.g., "3/4")
       final whole = match.group(2);
-      final numerator = int.parse(match.group(3)!);
-      final denominator = int.parse(match.group(4)!);
+      final numerator = BigInt.parse(match.group(3)!);
+      final denominator = BigInt.parse(match.group(4)!);
 
-      if (denominator == 0) {
+      if (denominator == BigInt.zero) {
         throw FormatException('Denominator cannot be zero in fraction: $value');
       }
 
       // If there's a whole part, convert mixed number to improper fraction
       // Otherwise, use just the fraction part
-      final wholePart = denominator * (whole != null ? int.parse(whole) : 0);
-      final result = Rational.fromInt(wholePart + numerator, denominator);
+      final wholePart = denominator * (whole != null ? BigInt.parse(whole) : BigInt.zero);
+      final result = Rational(wholePart + numerator, denominator);
       return isNegative ? -result : result;
     }
     // Case 2: Decimal or Integer (e.g., " 0.75 ", " 5 ")
